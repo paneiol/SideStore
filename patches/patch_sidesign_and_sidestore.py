@@ -30,13 +30,23 @@ def replace_exact(path: str, old: str, new: str, label: str, required: bool = Tr
     return True
 
 
-def patch_sidesign(spm_dir: str) -> bool:
-    matches = glob.glob(
-        os.path.join(spm_dir, "**", "RemoteAnisetteDataProvider.swift"),
-        recursive=True,
-    )
+def patch_sidesign(sidestore_dir: str, spm_dir: str) -> bool:
+    search_roots = [
+        os.path.join(sidestore_dir, "Dependencies", "SideSign"),
+        spm_dir,
+        sidestore_dir,
+    ]
+    matches = []
+    for root in search_roots:
+        if os.path.isdir(root):
+            matches = glob.glob(
+                os.path.join(root, "**", "RemoteAnisetteDataProvider.swift"),
+                recursive=True,
+            )
+            if matches:
+                break
     if not matches:
-        print(f"[ERROR] Could not find RemoteAnisetteDataProvider.swift under {spm_dir}")
+        print(f"[ERROR] Could not find RemoteAnisetteDataProvider.swift under any of: {search_roots}")
         return False
 
     path = matches[0]
@@ -238,7 +248,7 @@ def main() -> int:
         return 2
 
     sidestore_dir, spm_dir = sys.argv[1], sys.argv[2]
-    ok1 = patch_sidesign(spm_dir)
+    ok1 = patch_sidesign(sidestore_dir, spm_dir)
     ok2 = patch_sidestore(sidestore_dir)
     if not (ok1 and ok2):
         print("[ERROR] One or more required patches failed.")
