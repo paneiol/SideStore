@@ -109,11 +109,29 @@ jobs:
           assert old in text, "Could not find SideStore download line in build_github.sh"
           text = text.replace(old, new, 1)
           text = text.replace("brew install ldid", "echo 'Using prebuilt ldid'")
+          # The script runs with -e below, and this folder usually doesn't exist.
+          text = text.replace("rm -r .zsign_cache", "rm -rf .zsign_cache")
           with open(path, "w", encoding="utf-8") as f:
               f.write(text)
           print("[OK] Updated build_github.sh to use SideStore-patched.ipa")
           PY
-          sh .github/build_github.sh
+          # -e: stop at the first failing command (a failed dylibify used to be ignored), -x: log every command.
+          sh -ex .github/build_github.sh
+
+      - name: Verify the merged IPA contains the SideStore binary
+        working-directory: livecontainer-src
+        run: |
+          unzip -l "LiveContainer+SideStore.ipa" > ipa-contents.txt
+          for entry in \n            "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore" \
+            "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/LCAppInfo.plist" \
+            "Payload/LiveContainer.app/Frameworks/SideStoreSupport.framework/SideStoreSupport" \
+            "Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension"; do
+            if ! grep -q "$entry\$" ipa-contents.txt; then
+              echo "::error::Missing from the merged IPA: $entry"
+              exit 1
+            fi
+          done
+          ls -lh "LiveContainer+SideStore.ipa"
 
       - name: Upload LiveContainer+SideStore.ipa (patched)
         uses: actions/upload-artifact@v4
