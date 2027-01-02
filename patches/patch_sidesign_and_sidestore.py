@@ -242,75 +242,6 @@ def patch_sidestore(sidestore_dir: str) -> bool:
     return bool(ok)
 
 
-def patch_account_switching(sidestore_dir: str) -> bool:
-    """Adds AccountSwitcher.swift and hooks it into Keychain, AuthManager, refresh-all and Settings.
-    Every replacement is required: if upstream changes, the build must fail instead of shipping half a feature."""
-    import shutil
-
-    here = os.path.dirname(os.path.abspath(__file__))
-    source = os.path.join(here, "files", "AccountSwitcher.swift")
-    target = os.path.join(sidestore_dir, "SideStore", "Core", "Auth", "AccountSwitcher.swift")
-    shutil.copyfile(source, target)
-    print(f"[OK] Added {target}")
-
-    ok = True
-
-    ok &= replace_exact(
-        os.path.join(sidestore_dir, "AltStore", "Core", "Components", "Keychain.swift"),
-        '    @KeychainItem(key: "signingCertificatePassword")\n    public var signingCertificatePassword: String?\n',
-        '    @KeychainItem(key: "signingCertificatePassword")\n    public var signingCertificatePassword: String?\n\n'
-        '    @KeychainItem(key: "savedAccounts")\n    public var savedAccounts: Data?\n',
-        "Keychain savedAccounts slot",
-    )
-
-    ok &= replace_exact(
-        os.path.join(sidestore_dir, "SideStore", "Core", "Auth", "AuthManager.swift"),
-        "    public var hasStoredPassword: Bool {",
-        "    /// Forgets the cached session and team, so that the next operation reads the ones that are active now.\n"
-        "    public func resetCachedState() {\n        self.session = nil\n        self.team = nil\n        AnisetteDataManager.shared.clearCache()\n    }\n\n"
-        "    public var hasStoredPassword: Bool {",
-        "AuthManager resetCachedState",
-    )
-
-    # Refresh all only touches the apps of the active account. SideStore itself is included only if that account owns it.
-    ok &= replace_exact(
-        os.path.join(sidestore_dir, "AltStore", "Core", "Model", "InstalledApp.swift"),
-        '        let predicate = NSPredicate(format: "(%K == YES AND %K != %@) AND (%K == nil OR %K == NO OR %K == YES)",\n'
-        "                                    #keyPath(InstalledApp.isActive),\n"
-        "                                    #keyPath(InstalledApp.bundleIdentifier), StoreApp.altstoreAppID,\n"
-        "                                    #keyPath(InstalledApp.storeApp),\n"
-        "                                    #keyPath(InstalledApp.storeApp.isPledgeRequired),\n"
-        "                                    #keyPath(InstalledApp.storeApp.isPledged))\n",
-        '        let predicate = NSPredicate(format: "(%K == YES AND %K != %@) AND (%K == nil OR %K == NO OR %K == YES) AND (%K == nil OR %K == YES)",\n'
-        "                                    #keyPath(InstalledApp.isActive),\n"
-        "                                    #keyPath(InstalledApp.bundleIdentifier), StoreApp.altstoreAppID,\n"
-        "                                    #keyPath(InstalledApp.storeApp),\n"
-        "                                    #keyPath(InstalledApp.storeApp.isPledgeRequired),\n"
-        "                                    #keyPath(InstalledApp.storeApp.isPledged),\n"
-        "                                    #keyPath(InstalledApp.team),\n"
-        "                                    #keyPath(InstalledApp.team.isActiveTeam))\n",
-        "InstalledApp refresh-all team filter",
-    )
-    ok &= replace_exact(
-        os.path.join(sidestore_dir, "AltStore", "Core", "Model", "InstalledApp.swift"),
-        "        if let altStoreApp = InstalledApp.fetchAltStore(in: context)\n        {",
-        "        if let altStoreApp = InstalledApp.fetchAltStore(in: context), altStoreApp.team == nil || altStoreApp.team?.isActiveTeam == true\n        {",
-        "InstalledApp refresh-all SideStore only for its own account",
-    )
-
-    # The account button in Settings opens the account menu, which offers the old sign-out confirmation too.
-    ok &= replace_exact(
-        os.path.join(sidestore_dir, "AltStore", "Settings", "SettingsViewController.swift"),
-        '    @objc func signOut(_ sender: UIBarButtonItem)\n    {\n        debugLog("[SettingsVC] signOut() invoked by user action")',
-        "    @objc func signOut(_ sender: UIBarButtonItem)\n    {\n"
-        "        AccountSwitcher.presentMenu(from: self, signOut: { [weak self] in self?.confirmSignOut() }, didChange: { [weak self] in self?.update() })\n    }\n\n"
-        "    func confirmSignOut()\n    {\n"
-        '        debugLog("[SettingsVC] signOut() invoked by user action")',
-        "SettingsViewController account menu",
-    )
-    return bool(ok)
-
-
 def main() -> int:
     if len(sys.argv) != 3:
         print(f"Usage: {sys.argv[0]} <sidestore_dir> <spm_checkouts_dir>")
@@ -319,8 +250,7 @@ def main() -> int:
     sidestore_dir, spm_dir = sys.argv[1], sys.argv[2]
     ok1 = patch_sidesign(sidestore_dir, spm_dir)
     ok2 = patch_sidestore(sidestore_dir)
-    ok3 = patch_account_switching(sidestore_dir)
-    if not (ok1 and ok2 and ok3):
+    if not (ok1 and ok2):
         print("[ERROR] One or more required patches failed.")
         return 1
     print("[SUCCESS] All patches applied cleanly.")
