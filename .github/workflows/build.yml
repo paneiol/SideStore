@@ -113,8 +113,10 @@ jobs:
           text = text.replace("rm -r .zsign_cache", "rm -rf .zsign_cache")
           # payloadlc/ doesn't exist in this build, so find fails under -e. It was a no-op before, so keep it one.
           text = text.replace('find payloadlc/Payload -type d -name "_CodeSignature" -exec rm -r {} +', 'find payloadlc/Payload -type d -name "_CodeSignature" -exec rm -r {} + 2>/dev/null || true')
-          # macOS runners may not ship wget, and a missing dylibify used to be ignored.
-          text = text.replace("wget https://github.com/LiveContainer/dylibify/releases/download/1.0/dylibify", "curl -fsSL -o dylibify https://github.com/LiveContainer/dylibify/releases/download/1.0/dylibify")
+          # The prebuilt dylibify is arm64-only ("Bad CPU type in executable" on the Intel runner), so build it from source.
+          old_dl = "wget https://github.com/LiveContainer/dylibify/releases/download/1.0/dylibify"
+          assert old_dl in text, "Could not find the dylibify download line in build_github.sh"
+          text = text.replace(old_dl, "git clone --quiet --depth 1 https://github.com/LiveContainer/dylibify dylibify-src && clang dylibify-src/main.m -framework Foundation -fobjc-arc -o dylibify")
           with open(path, "w", encoding="utf-8") as f:
               f.write(text)
           print("[OK] Updated build_github.sh to use SideStore-patched.ipa")
